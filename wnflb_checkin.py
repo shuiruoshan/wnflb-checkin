@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # ============================================================================
-# 文件生成 / 最后修改时间：2026-11-17 17:50:17
-# 版本：v5（登录成功必须以"多端点确认登录态 + auth Cookie 已下发"为准）
+# 文件生成 / 最后修改时间：2026-12-01 09:42:32
+# 版本：v6（签到改以服务端返回为准，去掉 fx_chk_menu 误判导致的静默漏签）
 # 说明：时间戳由 WorkBuddy 在本文件被修改时写入，便于对照 Actions 运行的是哪一版。
 # ============================================================================
 """
@@ -1121,12 +1121,12 @@ def main():
 
     # 3) 签到
     print("[3] 检查签到状态 ...")
-    if check_already_signed(html):
-        print("[OK] 今日已签到，无需重复操作")
-        send_notification(f"[签到成功] {args.mode}",
-                          f"时间:{now}\n状态:今日已签到")
-        sys.exit(0)
-    print("  -> 今日尚未签到，执行签到 ...")
+    # 注意：check_already_signed 读的是页面里的 JS 变量 fx_chk_menu，它只是模板
+    # 渲染值。一旦这个值不对（缓存页/模板微调/登录态延迟），就会「明明今天没签，
+    # 却被判定为已签到」然后静默退出——表现为"今天没自动签到"，且日志还显示成功。
+    # 因此这里只把它当提示，**最终以签到接口的服务端返回为准**：
+    #   已签到 -> 服务端返回"已经签到"，parse_result 同样按成功处理（幂等无损）。
+    pre_signed = check_already_signed(html)
 
     formhash, fx_formhash = extract_formhash(html)
     if not formhash:
@@ -1134,6 +1134,11 @@ def main():
         print(f"[FAIL] {msg}")
         send_notification(f"[签到失败] {args.mode}", f"时间:{now}\n错误:{msg}")
         sys.exit(1)
+
+    if pre_signed:
+        print("  -> 页面提示今日已签到，仍向服务端确认一次（避免误判漏签）...")
+    else:
+        print("  -> 今日尚未签到，执行签到 ...")
 
     text = do_checkin(session, formhash, fx_formhash)
     success, message = parse_result(text)
